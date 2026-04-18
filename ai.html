@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Flappy Baby</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Arial Rounded MT Bold', Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    h1 {
+      color: #ff6b9d;
+      font-size: 2.2rem;
+      margin-bottom: 12px;
+      text-shadow: 2px 2px 0px rgba(0,0,0,0.1);
+      letter-spacing: 2px;
+    }
+
+    #gameWrapper {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.25);
+      border: 4px solid #ff9aa2;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .hint {
+      margin-top: 10px;
+      color: #b56576;
+      font-size: 0.9rem;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <h1>🍼 Flappy Baby 🍼</h1>
+  <div id="gameWrapper">
+    <canvas id="gameCanvas"></canvas>
+  </div>
+  <p class="hint">Click, tap, or press Space / ↑ to flap</p>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = 400;
+    canvas.height = 600;
+
+    // ─── Game State ───────────────────────────────────────────────
+    let gameState = 'start'; // 'start' | 'playing' | 'dead'
+    let score = 0;
+    let highScore = 0;
+    let frames = 0;
+
+    // ─── Baby (Player) ────────────────────────────────────────────
+    const baby = {
+      x: 90,
+      y: 280,
+      r: 26,
+      velY: 0,
+      gravity: 0.46,
+      flapStr: -8.5,
+      rotation: 0,
+      bobOffset: 0,
+
+      reset() {
+        this.y = 280;
+        this.velY = 0;
+        this.rotation = 0;
+        this.bobOffset = 0;
+      },
+
+      flap() {
+        this.velY = this.flapStr;
+      },
+
+      update() {
+        this.velY += this.gravity;
+        this.y += this.velY;
+        this.rotation = Math.min(Math.PI / 3, Math.max(-Math.PI / 4, this.velY * 0.075));
+        this.bobOffset = Math.sin(frames * 0.12) * 2;
+
+        if (this.y + this.r >= canvas.height - GROUND_H) {
+          this.y = canvas.height - GROUND_H - this.r;
+          if (gameState === 'playing') die();
+        }
+        if (this.y - this.r <= 0) {
+          this.y = this.r;
+          this.velY = 0;
+        }
+      },
+
+      draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y + this.bobOffset);
+        ctx.rotate(this.rotation);
+        drawBaby(ctx, 0, 0);
+        ctx.restore();
+      },
+
+      hits(px, py, pw, ph) {
+        const shrink = 6;
+        const cx = this.x;
+        const cy = this.y + this.bobOffset;
+        const r  = this.r - shrink;
+        const nearX = Math.max(px, Math.min(cx, px + pw));
+        const nearY = Math.max(py, Math.min(cy, py + ph));
+        const dx = cx - nearX;
+        const dy = cy - nearY;
+        return (dx * dx + dy * dy) < (r * r);
+      }
+    };
+
+    // ─── Draw Baby ────────────────────────────────────────────────
+    function drawBaby(ctx, x, y) {
+      // diaper / body
+      ctx.fillStyle = '#d0e8ff';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 16, 16, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // diaper pin
+      ctx.fillStyle = '#ff9aa2';
+      ctx.beginPath();
+      ctx.arc(x, y + 16, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // arms
+      ctx.fillStyle = '#ffd5b8';
+      ctx.beginPath();
+      ctx.ellipse(x - 20, y + 4, 7, 5, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x + 20, y + 4, 7, 5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // legs
+      ctx.fillStyle = '#ffd5b8';
+      ctx.beginPath();
+      ctx.ellipse(x - 10, y + 24, 7, 5, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x + 10, y + 24, 7, 5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // head
+      ctx.fillStyle = '#ffd5b8';
+      ctx.beginPath();
+      ctx.arc(x, y - 7, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // hair tufts
+      ctx.fillStyle = '#c8860a';
+      ctx.beginPath();
+      ctx.arc(x - 6, y - 27, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + 3, y - 29, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + 12, y - 26, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // eye whites
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.ellipse(x - 8, y - 9, 7, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x + 8, y - 9, 7, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // pupils
+      ctx.fillStyle = '#3a2a0a';
+      ctx.beginPath();
+      ctx.arc(x - 7, y - 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + 9, y - 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // eye shine
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.arc(x - 5.5, y - 11, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + 10.5, y - 11, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // cheeks
+      ctx.fillStyle = 'rgba(255,120,120,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(x - 15, y - 5, 6, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x + 15, y - 5, 6, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // smile
+      ctx.strokeStyle = '#d46060';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x, y - 3, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+
+      // pacifier
+      ctx.fillStyle = '#ff9aa2';
+      ctx.beginPath();
+      ctx.arc(x + 3, y + 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.arc(x + 3, y + 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ─── Obstacles (Toy Blocks) ────────────────────────────────────
+    const GROUND_H  = 70;
+    const PIPE_W    = 58;
+    const PIPE_GAP  = 155;
+    const PIPE_SPEED = 2.4;
+    let pipes = [];
+
+    const BLOCK_COLORS = [
+      ['#ff9aa2', '#ff6b6b'],
+      ['#ffb7b2', '#ff8c69'],
+      ['#ffdac1', '#f7a97b'],
+      ['#e2f0cb', '#8bc34a'],
+      ['#b5ead7', '#4db6ac'],
+      ['#c7ceea', '#7986cb'],
+    ];
+    const BLOCK_LETTERS = ['A', 'B', 'C', '1', '2', '★', '♥', '☀'];
+
+    function spawnPipe() {
+      const minTop = 55;
+      const maxTop = canvas.height - GROUND_H - PIPE_GAP - minTop;
+      const topH = Math.floor(Math.random() * (maxTop - minTop)) + minTop;
+      const ci = Math.floor(Math.random() * BLOCK_COLORS.length);
+      pipes.push({
+        x: canvas.width + 10,
+        topH,
+        botY: topH + PIPE_GAP,
+        botH: canvas.height - GROUND_H - topH - PIPE_GAP,
+        color: BLOCK_COLORS[ci],
+        scored: false,
+        letter: BLOCK_LETTERS[Math.floor(Math.random() * BLOCK_LETTERS.length)]
+      });
+    }
+
+    function drawBlockColumn(x, y, w, h, colors, letter) {
+      if (h <= 0) return;
+      const blockSize = 40;
+      let drawn = 0;
+      while (drawn < h) {
+        const bh = Math.min(blockSize, h - drawn);
+        const by = y + drawn;
+        ctx.fillStyle = colors[0];
+        ctx.beginPath();
+        roundRect(ctx, x + 2, by + 2, w - 4, bh - 2, 6);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(x + 4, by + 3, w - 8, Math.min(8, bh - 4));
+        ctx.fillStyle = colors[1];
+        ctx.fillRect(x + 2, by + bh - 5, w - 4, 5);
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        roundRect(ctx, x + 2, by + 2, w - 4, bh - 2, 6);
+        ctx.stroke();
+        drawn += blockSize;
+      }
+      if (h > 30) {
+        const centerBlock = Math.floor((h / 2) / blockSize) * blockSize;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = 'bold 20px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(letter, x + w / 2, y + Math.min(h / 2, centerBlock + blockSize / 2));
+      }
+    }
+
+    function updatePipes() {
+      const interval = Math.max(70, 105 - Math.floor(score / 5) * 5);
+      if (frames % interval === 0) spawnPipe();
+      const speed = PIPE_SPEED + score * 0.03;
+      for (let i = pipes.length - 1; i >= 0; i--) {
+        pipes[i].x -= speed;
+        if (!pipes[i].scored && pipes[i].x + PIPE_W < baby.x) {
+          score++;
+          pipes[i].scored = true;
+        }
+        if (pipes[i].x + PIPE_W < -10) pipes.splice(i, 1);
+      }
+    }
+
+    function drawPipes() {
+      for (const p of pipes) {
+        drawBlockColumn(p.x, 0, PIPE_W, p.topH, p.color, p.letter);
+        drawBlockColumn(p.x, p.botY, PIPE_W, p.botH, p.color, p.letter);
+      }
+    }
+
+    function checkCollisions() {
+      for (const p of pipes) {
+        if (baby.hits(p.x, 0, PIPE_W, p.topH)) { die(); return; }
+        if (baby.hits(p.x, p.botY, PIPE_W, p.botH)) { die(); return; }
+      }
+    }
+
+    // ─── Background ───────────────────────────────────────────────
+    const clouds = Array.from({ length: 5 }, () => ({
+      x: Math.random() * canvas.width,
+      y: 30 + Math.random() * 180,
+      r: 18 + Math.random() * 22,
+      speed: 0.18 + Math.random() * 0.22
+    }));
+
+    const sparkles = Array.from({ length: 18 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * (canvas.height - GROUND_H),
+      phase: Math.random() * Math.PI * 2,
+      size: 1 + Math.random() * 2.5
+    }));
+
+    function drawBg() {
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height - GROUND_H);
+      sky.addColorStop(0,   '#c9e8fb');
+      sky.addColorStop(0.5, '#e8f6ff');
+      sky.addColorStop(1,   '#fef9ec');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      sparkles.forEach(sp => {
+        const alpha = 0.4 + 0.4 * Math.sin(frames * 0.05 + sp.phase);
+        ctx.fillStyle = `rgba(255, 220, 100, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      clouds.forEach(c => {
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.beginPath();
+        ctx.arc(c.x,             c.y,            c.r,        0, Math.PI * 2);
+        ctx.arc(c.x + c.r,       c.y - c.r*0.3,  c.r*0.75,   0, Math.PI * 2);
+        ctx.arc(c.x - c.r,       c.y - c.r*0.2,  c.r*0.65,   0, Math.PI * 2);
+        ctx.arc(c.x + c.r*1.7,   c.y,            c.r*0.55,   0, Math.PI * 2);
+        ctx.fill();
+        if (gameState === 'playing') {
+          c.x -= c.speed;
+          if (c.x + c.r * 3 < 0) { c.x = canvas.width + c.r; c.y = 30 + Math.random() * 180; }
+        }
+      });
+
+      // Ground
+      ctx.fillStyle = '#b5e48c';
+      ctx.fillRect(0, canvas.height - GROUND_H, canvas.width, GROUND_H);
+      ctx.fillStyle = '#76c442';
+      ctx.fillRect(0, canvas.height - GROUND_H, canvas.width, 14);
+
+      ctx.fillStyle = '#5aaa30';
+      for (let gx = 8; gx < canvas.width; gx += 22) {
+        ctx.beginPath();
+        ctx.arc(gx, canvas.height - GROUND_H + 4, 6, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      for (let dx = 15; dx < canvas.width; dx += 35) {
+        ctx.beginPath();
+        ctx.arc(dx, canvas.height - GROUND_H + 35, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawScore() {
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 38px Arial';
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 4;
+      ctx.strokeText(score, canvas.width / 2, 52);
+      ctx.fillStyle = 'white';
+      ctx.fillText(score, canvas.width / 2, 52);
+    }
+
+    // ─── Screens ──────────────────────────────────────────────────
+    function drawStartScreen() {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.93)';
+      ctx.beginPath();
+      roundRect(ctx, canvas.width/2 - 155, canvas.height/2 - 175, 310, 345, 24);
+      ctx.fill();
+
+      ctx.fillStyle = '#ff6b9d';
+      ctx.font = 'bold 36px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('🍼 Flappy Baby', canvas.width/2, canvas.height/2 - 115);
+
+      ctx.save();
+      ctx.translate(canvas.width/2, canvas.height/2 - 35);
+      ctx.scale(1.4, 1.4);
+      drawBaby(ctx, 0, 0);
+      ctx.restore();
+
+      ctx.fillStyle = '#888';
+      ctx.font = '18px Arial';
+      ctx.fillText('Tap / Click / Space to start!', canvas.width/2, canvas.height/2 + 80);
+
+      ctx.font = '15px Arial';
+      ctx.fillStyle = '#aaa';
+      ctx.fillText('Float the baby through the blocks!', canvas.width/2, canvas.height/2 + 108);
+
+      const bounce = Math.sin(frames * 0.08) * 4;
+      ctx.fillStyle = '#ff9aa2';
+      ctx.font = '28px Arial';
+      ctx.fillText('▼', canvas.width/2, canvas.height/2 + 148 + bounce);
+    }
+
+    function drawDeadScreen() {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.shadowColor = 'rgba(0,0,0,0.2)';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      roundRect(ctx, canvas.width/2 - 140, canvas.height/2 - 130, 280, 265, 22);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#ff6b6b';
+      ctx.font = 'bold 32px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('Oopsie! 😢', canvas.width/2, canvas.height/2 - 75);
+
+      ctx.fillStyle = '#555';
+      ctx.font = 'bold 22px Arial';
+      ctx.fillText('Score: ' + score, canvas.width/2, canvas.height/2 - 28);
+
+      ctx.fillStyle = '#999';
+      ctx.font = '18px Arial';
+      ctx.fillText('Best: ' + highScore, canvas.width/2, canvas.height/2 + 5);
+
+      if (score > 0 && score === highScore) {
+        ctx.fillStyle = '#f4a261';
+        ctx.font = 'bold 15px Arial';
+        ctx.fillText('🏆 New High Score!', canvas.width/2, canvas.height/2 + 32);
+      }
+
+      ctx.fillStyle = '#ff9aa2';
+      ctx.beginPath();
+      roundRect(ctx, canvas.width/2 - 90, canvas.height/2 + 55, 180, 52, 26);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.font = 'bold 20px Arial';
+      ctx.fillText('Play Again! 🍼', canvas.width/2, canvas.height/2 + 87);
+    }
+
+    // ─── Utilities ────────────────────────────────────────────────
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    // ─── Game Flow ────────────────────────────────────────────────
+    function die() {
+      if (gameState !== 'playing') return;
+      gameState = 'dead';
+      if (score > highScore) highScore = score;
+    }
+
+    function resetGame() {
+      baby.reset();
+      pipes = [];
+      score = 0;
+      frames = 0;
+      gameState = 'playing';
+    }
+
+    function handleInput() {
+      if (gameState === 'start') {
+        gameState = 'playing';
+      } else if (gameState === 'playing') {
+        baby.flap();
+      } else if (gameState === 'dead') {
+        resetGame();
+      }
+    }
+
+    canvas.addEventListener('click', handleInput);
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); handleInput(); }, { passive: false });
+    document.addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        handleInput();
+      }
+    });
+
+    // ─── Game Loop ────────────────────────────────────────────────
+    function loop() {
+      frames++;
+      drawBg();
+
+      if (gameState === 'start') {
+        baby.bobOffset = Math.sin(frames * 0.06) * 6;
+        baby.draw();
+        drawStartScreen();
+      } else if (gameState === 'playing') {
+        updatePipes();
+        baby.update();
+        checkCollisions();
+        drawPipes();
+        baby.draw();
+        drawScore();
+      } else if (gameState === 'dead') {
+        drawPipes();
+        baby.draw();
+        drawScore();
+        drawDeadScreen();
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
